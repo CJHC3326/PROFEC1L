@@ -1,0 +1,481 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Daily Budget & Survival Tracker</title>
+  <link rel="stylesheet" href="style.css" />
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700;800;900&family=Plus+Jakarta+Sans:wght@400;500;600&display=swap" rel="stylesheet" />
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.2/babel.min.js"></script>
+  
+</head>
+<body>
+<div id="root"></div>
+
+<script type="text/babel">
+const { useState, useEffect } = React;
+
+// constants
+const LS_KEY = 'bst_react_state';
+
+const CAT_ICONS = { Food: '🍜', Transport: '🚌', Bills: '💡', Others: '📦' };
+const CAT_CLASSES = { Food: 'ci-food', Transport: 'ci-transport', Bills: 'ci-bills', Others: 'ci-others' };
+const CAT_BAR = { Food: 'cf-food', Transport: 'cf-transport', Bills: 'cf-bills', Others: 'cf-others' };
+
+function fmt(n) {
+  return '₱' + parseFloat(n).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+function uid() {
+  return Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+}
+
+function daysBetween(d1, d2) {
+  const diff = new Date(d2) - new Date(d1);
+  return Math.max(1, Math.ceil(diff / (1000 * 60 * 60 * 24)));
+}
+
+// budget setup
+function BudgetSetup({ onStart }) {
+  const [budget, setBudget] = useState('');
+  const [days, setDays] = useState('');
+  const [error, setError] = useState(false);
+
+  function handleStart() {
+    const b = parseFloat(budget);
+    if (!b || b <= 0) { setError(true); setTimeout(() => setError(false), 1500); return; }
+    onStart(b, days ? parseInt(days) : null);
+  }
+
+  return (
+    <div className="setup-wrap">
+      <div className="setup-card">
+        <div className="setup-hero">
+          <div className="setup-badge">💰</div>
+          <h1>Daily Budget &<br />Survival Tracker</h1>
+          <p>Smart budgeting for students &amp; working individuals</p>
+        </div>
+
+        <label className="field-label">💵 Total Available Budget (₱)</label>
+        <input
+          className="field-input"
+          style={{ borderColor: error ? '#f43f5e' : '' }}
+          type="number"
+          value={budget}
+          onChange={e => setBudget(e.target.value)}
+          placeholder="e.g. 5000"
+          onKeyDown={e => e.key === 'Enter' && handleStart()}
+        />
+
+        <label className="field-label">📅 Days Until Next Budget (optional)</label>
+        <input
+          className="field-input"
+          type="number"
+          value={days}
+          onChange={e => setDays(e.target.value)}
+          placeholder="e.g. 14"
+          onKeyDown={e => e.key === 'Enter' && handleStart()}
+        />
+
+        <button className="btn-start" onClick={handleStart}>🚀 Start Tracking</button>
+      </div>
+    </div>
+  );
+}
+
+// expenses form
+function ExpenseForm({ onAdd, dailyLimit }) {
+  const [amount, setAmount] = useState('');
+  const [category, setCategory] = useState('Food');
+  const [note, setNote] = useState('');
+  const [err, setErr] = useState(false);
+
+  function handleAdd() {
+    const a = parseFloat(amount);
+    if (!a || a <= 0) { setErr(true); setTimeout(() => setErr(false), 1500); return; }
+    onAdd({ id: uid(), amount: a, category, note: note.trim() || category, date: new Date().toLocaleDateString('en-PH', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) });
+    setAmount(''); setNote('');
+  }
+
+  return (
+    <div className="expense-form">
+      <div className="form-row">
+        <input
+          className="form-input"
+          style={{ borderColor: err ? '#f43f5e' : '' }}
+          type="number"
+          value={amount}
+          onChange={e => setAmount(e.target.value)}
+          placeholder="Amount (₱)"
+          onKeyDown={e => e.key === 'Enter' && handleAdd()}
+        />
+        <select className="form-select" value={category} onChange={e => setCategory(e.target.value)}>
+          <option value="Food">🍜 Food</option>
+          <option value="Transport">🚌 Transport</option>
+          <option value="Bills">💡 Bills</option>
+          <option value="Others">📦 Others</option>
+        </select>
+      </div>
+      <input
+        className="form-input"
+        type="text"
+        value={note}
+        onChange={e => setNote(e.target.value)}
+        placeholder="Note (optional)"
+        maxLength={60}
+        onKeyDown={e => e.key === 'Enter' && handleAdd()}
+      />
+      <button className="btn-add" onClick={handleAdd}>+ Add Expense</button>
+      {dailyLimit > 0 && (
+        <div className="daily-tip">
+          Suggested daily limit: <strong>{fmt(dailyLimit)}</strong>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// expenses list
+function ExpenseList({ expenses, onDelete, onEdit }) {
+  if (expenses.length === 0) {
+    return (
+      <div className="empty-state">
+        <div className="es-emoji">🌿</div>
+        <p>No expenses yet.<br />Add one above to get started!</p>
+      </div>
+    );
+  }
+
+  return (
+    <div>
+      {expenses.map(exp => (
+        <div className="expense-item" key={exp.id}>
+          <div className={`cat-icon ${CAT_CLASSES[exp.category]}`}>{CAT_ICONS[exp.category]}</div>
+          <div className="exp-info">
+            <div className="exp-note">{exp.note}</div>
+            <div className="exp-meta">{exp.category} · {exp.date}</div>
+          </div>
+          <span className="exp-amount">−{fmt(exp.amount)}</span>
+          <button className="btn-icon" onClick={() => onEdit(exp)} title="Edit">✏️</button>
+          <button className="btn-icon del" onClick={() => onDelete(exp.id)} title="Delete">🗑</button>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// auto generated tips
+function TipsPanel({ cats, spent, avgDaily, remaining, daysLeft, pct, targetDays }) {
+  const dailyLimit = remaining / Math.max(1, targetDays);
+  const tips = [];
+
+  if (spent === 0) {
+    tips.push({ icon: '🌟', text: 'Add your expenses to get personalized saving tips!' });
+  } else {
+    tips.push({ icon: '📌', text: `Set a daily limit of ${fmt(dailyLimit)} to stay on track.` });
+    if (cats.Food > spent * 0.4)
+      tips.push({ icon: '🍜', text: `Food is ${Math.round(cats.Food / spent * 100)}% of spending. Try cooking at home!` });
+    if (cats.Transport > spent * 0.25)
+      tips.push({ icon: '🚌', text: 'Consider cheaper transport options like commuting or carpooling.' });
+    if (avgDaily > dailyLimit * 1.2)
+      tips.push({ icon: '⚡', text: `Daily avg ${fmt(avgDaily)} exceeds limit. Target: ${fmt(dailyLimit)}/day.` });
+    if (pct >= 70)
+      tips.push({ icon: '💡', text: 'Avoid impulse buying. Plan your expenses the night before.' });
+    if (cats.Others > spent * 0.3)
+      tips.push({ icon: '📦', text: `${fmt(cats.Others)} on "Others". Review if any are non-essential.` });
+    if (daysLeft !== null && targetDays && daysLeft < targetDays * 0.5)
+      tips.push({ icon: '🚨', text: `Budget may last only ${daysLeft} days vs your ${targetDays}-day plan!` });
+    if (tips.length < 3)
+      tips.push({ icon: '✅', text: 'Try saving 10% of your budget as emergency funds.' });
+  }
+
+  return (
+    <div>
+      {tips.slice(0, 5).map((t, i) => (
+        <div className="tip-item" key={i}>
+          <span className="tip-icon">{t.icon}</span>
+          <span className="tip-text">{t.text}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// editmodal
+function EditModal({ expense, onSave, onCancel }) {
+  const [amount, setAmount] = useState(String(expense.amount));
+  const [category, setCategory] = useState(expense.category);
+  const [note, setNote] = useState(expense.note);
+
+  function handleSave() {
+    const a = parseFloat(amount);
+    if (!a || a <= 0) return;
+    onSave({ ...expense, amount: a, category, note: note.trim() || category });
+  }
+
+  return (
+    <div className="modal-overlay">
+      <div className="modal-box">
+        <div className="modal-title">✏️ Edit Expense</div>
+        <input className="form-input" type="number" value={amount}
+          onChange={e => setAmount(e.target.value)} placeholder="Amount (₱)"
+          style={{ marginBottom: 12, display: 'block', width: '100%' }} />
+        <select className="form-select" value={category} onChange={e => setCategory(e.target.value)}
+          style={{ marginBottom: 12, display: 'block', width: '100%' }}>
+          <option value="Food">🍜 Food</option>
+          <option value="Transport">🚌 Transport</option>
+          <option value="Bills">💡 Bills</option>
+          <option value="Others">📦 Others</option>
+        </select>
+        <input className="form-input" type="text" value={note}
+          onChange={e => setNote(e.target.value)} placeholder="Note (optional)"
+          style={{ display: 'block', width: '100%' }} />
+        <div className="modal-actions">
+          <button className="btn-cancel" onClick={onCancel}>Cancel</button>
+          <button className="btn-save" onClick={handleSave}>Save Changes</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// dashboard
+function Dashboard({ initialState, onReset }) {
+  const [expenses, setExpenses] = useState(initialState.expenses);
+  const [editingExp, setEditingExp] = useState(null);
+
+  const budget = initialState.budget;
+  const plannedDays = initialState.days;
+  const startDate = initialState.startDate;
+
+  // Persist expenses
+  useEffect(() => {
+    const s = { ...initialState, expenses };
+    localStorage.setItem(LS_KEY, JSON.stringify(s));
+  }, [expenses]);
+
+  // computation
+  const spent = expenses.reduce((s, e) => s + e.amount, 0);
+  const remaining = budget - spent;
+  const pct = Math.min(100, (spent / budget) * 100);
+
+  const today = new Date().toISOString().slice(0, 10);
+  const daysPassed = daysBetween(startDate, today);
+  const avgDaily = daysPassed > 0 && spent > 0 ? spent / daysPassed : 0;
+  const daysLeft = avgDaily > 0 ? Math.floor(remaining / avgDaily) : null;
+
+  const targetDays = plannedDays || daysLeft || 14;
+  const dailyLimit = remaining / Math.max(1, targetDays);
+
+  const cats = { Food: 0, Transport: 0, Bills: 0, Others: 0 };
+  expenses.forEach(e => { cats[e.category] = (cats[e.category] || 0) + e.amount; });
+
+  // handlers
+  function handleAdd(exp) {
+    setExpenses(prev => [exp, ...prev]);
+  }
+
+  function handleDelete(id) {
+    setExpenses(prev => prev.filter(e => e.id !== id));
+  }
+
+  function handleEdit(exp) { setEditingExp(exp); }
+
+  function handleSaveEdit(updated) {
+    setExpenses(prev => prev.map(e => e.id === updated.id ? updated : e));
+    setEditingExp(null);
+  }
+
+  // stats
+  let statusClass = 'status-safe';
+  let statusIcon = '👍';
+  let statusTitle = "You're doing well!";
+  let statusDesc = "Your spending is under control. Keep it up!";
+
+  if (pct >= 80) {
+    statusClass = 'status-danger'; statusIcon = '❗';
+    statusTitle = 'Critical! Budget may run out soon';
+    statusDesc = `Only ${fmt(remaining)} left. Minimize spending immediately.`;
+  } else if (pct >= 55) {
+    statusClass = 'status-warn'; statusIcon = '⚠️';
+    statusTitle = 'Careful, spending is increasing';
+    statusDesc = "Over half your budget is used. Start cutting back.";
+  } else if (expenses.length === 0) {
+    statusDesc = "Add your first expense to start tracking.";
+  }
+
+  // progress
+  const progClass = pct >= 80 ? 'prog-fill-danger' : pct >= 55 ? 'prog-fill-warn' : 'prog-fill-safe';
+
+  return (
+    <>
+      {/* TOPBAR */}
+      <div className="topbar">
+        <div className="brand">
+          <div className="brand-icon">💰</div>
+          <h2>Budget <span>Tracker</span></h2>
+        </div>
+        <div className="top-right">
+          <button className="btn-reset" onClick={onReset}>🔄 Reset</button>
+        </div>
+      </div>
+
+      {/* MAIN GRID */}
+      <div className="main">
+        {/* LEFT */}
+        <div>
+          {/* Stat Cards */}
+          <div className="stat-grid">
+            <div className="stat-card">
+              <div className="stat-glow bg-indigo" />
+              <div className="stat-label">💼 Total Budget</div>
+              <div className="stat-value c-indigo">{fmt(budget)}</div>
+              <div className="stat-sub">{plannedDays ? `Plan: ${plannedDays} days` : 'No day limit'}</div>
+            </div>
+            <div className="stat-card">
+              <div className="stat-glow bg-violet" />
+              <div className="stat-label">💸 Total Spent</div>
+              <div className="stat-value c-violet">{fmt(spent)}</div>
+              <div className="stat-sub">{expenses.length} transaction{expenses.length !== 1 ? 's' : ''}</div>
+            </div>
+            <div className="stat-card">
+              <div className="stat-glow bg-emerald" />
+              <div className="stat-label">🏦 Remaining</div>
+              <div className="stat-value c-emerald">{fmt(remaining)}</div>
+              <div className="stat-sub">{(100 - pct).toFixed(1)}% remaining</div>
+            </div>
+            <div className="stat-card">
+              <div className="stat-glow bg-amber" />
+              <div className="stat-label">📈 Days Estimated</div>
+              <div className="stat-value c-amber">{daysLeft !== null ? `${daysLeft} days` : '—'}</div>
+              <div className="stat-sub">{avgDaily > 0 ? `Avg: ${fmt(avgDaily)}/day` : 'No spending yet'}</div>
+            </div>
+          </div>
+
+          {/* Progress */}
+          <div className="card">
+            <div className="prog-header">
+              <span className="card-title" style={{ marginBottom: 0 }}>💳 Budget Used</span>
+              <span style={{ fontFamily: 'Outfit', fontWeight: 800, fontSize: 15 }}>{pct.toFixed(1)}%</span>
+            </div>
+            <div className="prog-bar-bg">
+              <div className={`prog-bar-fill ${progClass}`} style={{ width: pct + '%' }} />
+            </div>
+          </div>
+
+          {/* Status */}
+          <div className={`status-banner ${statusClass}`}>
+            <span className="status-icon">{statusIcon}</span>
+            <div>
+              <div className="status-title">{statusTitle}</div>
+              <div className="status-desc">{statusDesc}</div>
+            </div>
+          </div>
+
+          {/* Expense Form */}
+          <div className="card">
+            <div className="card-title">➕ Add Expense</div>
+            <ExpenseForm onAdd={handleAdd} dailyLimit={dailyLimit} />
+          </div>
+
+          {/* Expense List */}
+          <div className="card">
+            <div className="card-title" style={{ justifyContent: 'space-between' }}>
+              🧾 Expenses
+              <span className="exp-count-badge">{expenses.length}</span>
+            </div>
+            <ExpenseList expenses={expenses} onDelete={handleDelete} onEdit={handleEdit} />
+          </div>
+        </div>
+
+        {/* SIDEBAR */}
+        <div className="sidebar">
+          <div className="card">
+            <div className="card-title">📊 By Category</div>
+            {Object.entries(cats).map(([cat, amt]) => {
+              const barPct = spent > 0 ? (amt / spent) * 100 : 0;
+              return (
+                <div className="cat-row" key={cat}>
+                  <span className="cat-lbl">{CAT_ICONS[cat]} {cat}</span>
+                  <div className="cat-bg">
+                    <div className={`cat-fill ${CAT_BAR[cat]}`} style={{ width: barPct + '%' }} />
+                  </div>
+                  <span className="cat-amt">{fmt(amt)}</span>
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="card">
+            <div className="card-title">💡 Saving Tips</div>
+            <TipsPanel
+              cats={cats}
+              spent={spent}
+              avgDaily={avgDaily}
+              remaining={remaining}
+              daysLeft={daysLeft}
+              pct={pct}
+              targetDays={targetDays}
+            />
+          </div>
+        </div>
+      </div>
+
+      {/* EDIT MODAL */}
+      {editingExp && (
+        <EditModal
+          expense={editingExp}
+          onSave={handleSaveEdit}
+          onCancel={() => setEditingExp(null)}
+        />
+      )}
+    </>
+  );
+}
+
+// root app
+function App() {
+  const [appState, setAppState] = useState(() => {
+    const stored = localStorage.getItem(LS_KEY);
+    if (stored) {
+      const s = JSON.parse(stored);
+      if (s.budget > 0) return s;
+    }
+    return null;
+  });
+
+  function handleStart(budget, days) {
+    const s = {
+      budget,
+      days,
+      expenses: [],
+      startDate: new Date().toISOString().slice(0, 10)
+    };
+    localStorage.setItem(LS_KEY, JSON.stringify(s));
+    setAppState(s);
+  }
+
+  function handleReset() {
+    if (window.confirm('Reset all data? This cannot be undone.')) {
+      localStorage.removeItem(LS_KEY);
+      setAppState(null);
+    }
+  }
+
+  if (!appState) return <BudgetSetup onStart={handleStart} />;
+
+  return (
+    <Dashboard
+      key={appState.startDate}
+      initialState={appState}
+      onReset={handleReset}
+    />
+  );
+}
+
+ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+</script>
+</body>
+</html>
